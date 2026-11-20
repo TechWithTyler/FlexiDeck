@@ -150,6 +150,7 @@ struct CardSettingsView: View {
         if let countryCode = await Storefront.current?.countryCode, countryCode != "CHN" {
             // 1. Create a language model session, telling it that it's a flashcard title generator. Instructions tell a language model how to respond. In this case, the language model is told to do one thing: generate titles for a card. It refuses any requests that don't fit its instructions.
             let instructions = "You are a flashcard title generator."
+            print("Instructions for FoundationModels: \(instructions)")
             let session = LanguageModelSession(instructions: instructions)
             // 2. Define the prompt and its requirements. In this case, the requirements specify that the language model must keep titles to 2-5 words, no more than 20 characters, and no Markdown, quotes, or any other language model output artifacts.
             let prompt = "Generate a short title for this flashcard."
@@ -179,9 +180,11 @@ struct CardSettingsView: View {
         Deck name:
         \((selectedDeck.name) ?? "Unknown Deck")
         """
+            print("Prompt to FoundationModels: \(fullPrompt)")
             // 5. Respond to the prompt.
             let response = try await session.respond(to: fullPrompt)
             let generatedTitle = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            print("Response: \(generatedTitle)")
             // 4. Return the suggested title.
             return generatedTitle
         } else {
