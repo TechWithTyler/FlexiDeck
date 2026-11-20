@@ -12,6 +12,7 @@ import SwiftUI
 import SwiftData
 import SheftAppsStylishUI
 import FoundationModels
+import StoreKit
 
 struct CardSettingsView: View {
 
@@ -146,27 +147,28 @@ struct CardSettingsView: View {
     // This method tries to use the FoundationModels framework to generate a suggested title.
     @available(anyAppleOS 26, *)
     func generateSuggestedTitleWithFoundationModels() async throws -> String? {
-        // 1. Create a language model session, telling it that it's a flashcard title generator. Instructions tell a language model how to respond. In this case, the language model is told to do one thing: generate titles for a card. It refuses any requests that don't fit its instructions.
-        let instructions = "You are a flashcard title generator."
-        let session = LanguageModelSession(instructions: instructions)
-        // 2. Define the prompt and its requirements. In this case, the requirements specify that the language model must keep titles to 2-5 words, no more than 20 characters, and no Markdown, quotes, or any other language model output artifacts.
-        let prompt = "Generate a short title for this flashcard."
-        let requirements = [
-            // Title length
-            "2–5 words",
-            "20 characters max",
-            // Don't include punctuation unless required
-            "No Markdown",
-            "No quotes",
-            "No punctuation unless required by the title",
-            "Return only the title as plain text."
-        ]
-        // 3. Format the requirements by adding a bullet to each one. Join the requirements together as a single String.
-        let formattedRequirements = requirements
-            .map { "• \($0)" }
-            .joined(separator: "\n")
-        // 4. Build the full prompt: base prompt, list of requirements, both sides of the card, and the deck name for context. This String is never displayed to the user--it's only used to tell the language model what to do. In a chatbot app, this would be whatever text the user types into the chat box.
-        let fullPrompt = """
+        if let countryCode = await Storefront.current?.countryCode, countryCode != "CHN" {
+            // 1. Create a language model session, telling it that it's a flashcard title generator. Instructions tell a language model how to respond. In this case, the language model is told to do one thing: generate titles for a card. It refuses any requests that don't fit its instructions.
+            let instructions = "You are a flashcard title generator."
+            let session = LanguageModelSession(instructions: instructions)
+            // 2. Define the prompt and its requirements. In this case, the requirements specify that the language model must keep titles to 2-5 words, no more than 20 characters, and no Markdown, quotes, or any other language model output artifacts.
+            let prompt = "Generate a short title for this flashcard."
+            let requirements = [
+                // Title length
+                "2–5 words",
+                "20 characters max",
+                // Don't include punctuation unless required
+                "No Markdown",
+                "No quotes",
+                "No punctuation unless required by the title",
+                "Return only the title as plain text."
+            ]
+            // 3. Format the requirements by adding a bullet to each one. Join the requirements together as a single String.
+            let formattedRequirements = requirements
+                .map { "• \($0)" }
+                .joined(separator: "\n")
+            // 4. Build the full prompt: base prompt, list of requirements, both sides of the card, and the deck name for context. This String is never displayed to the user--it's only used to tell the language model what to do. In a chatbot app, this would be whatever text the user types into the chat box.
+            let fullPrompt = """
         \(prompt)
         Requirements:
         \(formattedRequirements)
@@ -177,11 +179,16 @@ struct CardSettingsView: View {
         Deck name:
         \((selectedDeck.name) ?? "Unknown Deck")
         """
-        // 5. Respond to the prompt.
-        let response = try await session.respond(to: fullPrompt)
-        let generatedTitle = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        // 4. Return the suggested title.
-        return generatedTitle
+            // 5. Respond to the prompt.
+            let response = try await session.respond(to: fullPrompt)
+            let generatedTitle = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            // 4. Return the suggested title.
+            return generatedTitle
+        } else {
+            // 5. If in China mainland, this feature isn't supported, so throw an error and disable it.
+            cardTitleSuggestions = 0
+            throw NSError(domain: "AI-generated title suggestions not available in China mainland", code: 424)
+        }
     }
 
     // This method returns the first line of the card's front side as its title.
