@@ -71,7 +71,15 @@ class CardMoveManager: ObservableObject {
         return !showingErrorAlert
     }
 
-    // MARK: - Move Card
+    // MARK: - Move Card - Card Settings
+
+    func moveCard(_ card: Card, fromSourceDeck sourceDeck: Deck?, toDestinationDeck destinationDeck: Deck?) {
+        let index = sourceDeck?.cards?.firstIndex(of: card)
+        sourceDeck?.cards?.remove(at: index!)
+        destinationDeck?.cards?.append(card)
+    }
+
+    // MARK: - Move Card - Drag and Drop
 
     // This method moves a card with the given Data to destinationDeck or shows an error if a data representation can't be loaded.
     func moveCardWithData(_ data: Data?, toDestinationDeck destinationDeck: Deck, findingSourceDeckIn decks: [Deck], error: Error?) {

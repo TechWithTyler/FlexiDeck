@@ -16,6 +16,10 @@ import StoreKit
 
 struct CardSettingsView: View {
 
+    // MARK: - Properties - Objects
+
+    @EnvironmentObject var cardMoveManager: CardMoveManager
+
     // MARK: - Properties - Decks and Cards
 
     var card: Card
@@ -29,6 +33,8 @@ struct CardSettingsView: View {
     @State var newName: String = String()
 
     @State private var suggestedTitle: String?
+
+    @State var cardMoveErrorText: String?
 
     // MARK: - Properties - Integers
 
@@ -85,6 +91,10 @@ struct CardSettingsView: View {
                 if let originalDeck = card.deck, let originalDeckName = originalDeck.name, let destinationDeckName = selectedDeck.name, originalDeck != selectedDeck {
                     InfoText("This card will be moved from \"\(originalDeckName)\" to \"\(destinationDeckName)\" when saving settings.")
                 }
+                if let cardMoveErrorText = cardMoveErrorText {
+                    Text(cardMoveErrorText)
+                        .foregroundStyle(.red)
+                }
             }
             .formStyle(.grouped)
             .navigationTitle("Card Settings")
@@ -97,7 +107,6 @@ struct CardSettingsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         saveNewSettings()
-                        dismiss()
                     }
                     .disabled(newName.isEmpty)
                 }
@@ -205,6 +214,7 @@ struct CardSettingsView: View {
 
     // MARK: - Save New Settings
 
+    // This method saves the card's new settings.
     func saveNewSettings() {
         // 1. Save the new settings.
         card.title = newName
@@ -215,11 +225,11 @@ struct CardSettingsView: View {
         }
         // 3. If the card isn't in the selected deck, move it to that deck by first removing it from its current deck, then adding it to the selected deck.
         if card.deck != selectedDeck {
-            card.deck?.cards?.remove(at: (card.deck?.cards?.firstIndex(of: card)!)!)
-            selectedDeck.cards?.append(card)
+            cardMoveManager.moveCard(card, fromSourceDeck: card.deck, toDestinationDeck: selectedDeck)
         }
         // 4. Update the card's modified date.
         card.modifiedDate = Date()
+        dismiss()
     }
 
 }

@@ -19,6 +19,8 @@ struct SettingsView: View {
 
     @StateObject var speechManager = SpeechManager()
 
+    @StateObject var cardMoveManager = CardMoveManager()
+
     // MARK: - Properties - Dismiss Action
 
 #if !os(macOS)
@@ -116,4 +118,5 @@ struct SettingsView: View {
     SettingsView()
         .environmentObject(DialogManager())
         .environmentObject(SpeechManager())
+        .environmentObject(CardMoveManager())
 }
