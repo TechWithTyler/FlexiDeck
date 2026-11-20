@@ -78,6 +78,8 @@ struct DecksCardsSettingsPageView: View {
         }
     }
 
+    // MARK: - Card Title Suggestions Eligibility
+
     // This method checks the device's current App Store storefront to determine whether the user is in a region where the AI-based card title suggestion feature can be used.
     func checkStorefront() async {
         // 1. Run the initial check immediately when the view appears.
