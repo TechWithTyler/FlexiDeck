@@ -40,9 +40,10 @@ struct ContentView: View {
 
     // All decks, sorted based on the selected sort mode.
     var sortedDecks: [Deck] {
-        // Choose how to sort the decks based on the selected deck sort mode.
-        return decks.sorted { deckA, deckB in
-            guard let deckAName = deckA.name, let deckBName = deckB.name, let deckACards = deckA.cards, let deckBCards = deckB.cards else { fatalError("Can't sort decks") }
+        let decks = decks.sorted { deckA, deckB in
+            // 1. Make sure both decks have name and cards properties.
+            guard let deckAName = deckA.name, let deckBName = deckB.name, let deckACards = deckA.cards, let deckBCards = deckB.cards else { return false }
+            // 2. Choose how to sort the decks based on the selected sort mode.
             switch deckSortMode {
             case .countAscending:
                 return deckACards.count < deckBCards.count
@@ -54,6 +55,8 @@ struct ContentView: View {
                 return deckAName > deckBName
             }
         }
+        // 3. Return the sorted decks.
+        return decks
     }
 
     // The selected deck.
@@ -68,8 +71,9 @@ struct ContentView: View {
     @StateObject var dialogManager = DialogManager()
 
     // Handles import/export of decks.
-    @StateObject var importExportManager = ImportExportManager()
+    @StateObject var importExportManager = DeckImportExportManager()
 
+    // Handles drag-and-drop of cards to move them between decks.
     @StateObject var cardMoveManager = CardMoveManager()
 
     // Handles speech in the app.
@@ -97,7 +101,9 @@ struct ContentView: View {
         // Import/Export
         .fileImporter(
             isPresented: $importExportManager.showingImporter,
+            // Only allow .flexideck files.
             allowedContentTypes: [.flexiDeckDeck],
+            // And allow selecting multiples.
             allowsMultipleSelection: true
         ) { result in
             importExportManager.handleDeckImportFromFiles(result: result, modelContext: modelContext)
@@ -105,8 +111,8 @@ struct ContentView: View {
         .fileDialogMessage("Select deck(s) to import")
         .fileExporter(
             isPresented: $importExportManager.showingExporter,
-            document: ExportedDeck(data: importExportManager.deckDataToExport
-            ),
+            document: ExportedDeck(data: importExportManager.deckDataToExport, deckName: importExportManager.deckToExport?.name ?? defaultDeckName),
+            // Export as a .flexideck file.
             contentType: .flexiDeckDeck,
             defaultFilename: importExportManager.deckToExport?.name ?? defaultDeckName
         ) { result in
@@ -184,7 +190,7 @@ struct ContentView: View {
                 dialogManager.dismissDeleteDeck()
             }
         } message: { deck in
-            Text("All cards in deck \"\((deck.wrappedValue?.name)!)\" will be deleted!")
+            Text("All cards in deck \"\((deck.wrappedValue?.name)!)\" will be deleted! \(moveCardsFirstMessageString)")
         }
         .alert("Delete all decks?", isPresented: $dialogManager.showingDeleteAllDecks) {
             Button("Delete", role: .destructive) {
@@ -197,45 +203,7 @@ struct ContentView: View {
             Text("If you have any decks you may want to keep, export them before deletion.")
         }
         .toolbar {
-#if os(macOS)
-            ToolbarItem {
-                newDeckButton
-            }
-#else
-            ToolbarItem(placement: .bottomBar) {
-                newDeckButton
-                    .labelStyle(.titleAndIcon)
-            }
-#endif
-            ToolbarItem {
-                OptionsMenu(title: .menu) {
-                    ImportButton()
-                    Divider()
-                    Picker(selection: $deckSortMode) {
-                        Text("Name (Ascending)").tag(Deck.SortMode.nameAscending)
-                        Text("Name (Descending)").tag(Deck.SortMode.nameDescending)
-                        Divider()
-                        Text("Card Count (Ascending)").tag(Deck.SortMode.countAscending)
-                        Text("Card Count (Descending)").tag(Deck.SortMode.countDescending)
-                    } label: {
-                        Label("Sort Decks By", systemImage: "arrow.up.arrow.down")
-                    }
-                    .pickerStyle(.menu)
-                    Divider()
-                    Button(role: .destructive) {
-                        dialogManager.showingDeleteAllDecks = true
-                    } label: {
-                        Label("Delete All Decks…", systemImage: "trash.fill")
-                            .foregroundStyle(.red)
-                    }
-#if !os(macOS)
-                    Divider()
-                    Button("Settings…", systemImage: "gear") {
-                        dialogManager.showingSettings = true
-                    }
-#endif
-                }
-            }
+            toolbarContent
         }
     }
 
@@ -245,9 +213,11 @@ struct ContentView: View {
             ForEach(sortedDecks) { deck in
                 NavigationLink(value: deck) {
                     DeckRowView(deck: deck)
+                    // Deck drag handler
                         .onDrag {
                             importExportManager.exportDeck(deck)
                         }
+                    // Card drop handler
                         .onDrop(of: [UTType.text], isTargeted: $cardMoveManager.hoveringItemOverDeck) { providers in
                             cardMoveManager.handleDrop(with: providers, toMoveToDestinationDeck: deck, findingSourceDeckIn: decks)
                         }
@@ -320,20 +290,65 @@ struct ContentView: View {
         .navigationSplitViewColumnWidth(min: 500, ideal: 600)
     }
 
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    var toolbarContent: some ToolbarContent {
+#if os(macOS)
+            ToolbarItem {
+                newDeckButton
+            }
+#else
+            ToolbarItem(placement: .bottomBar) {
+                newDeckButton
+                    .labelStyle(.titleAndIcon)
+            }
+#endif
+            ToolbarItem {
+                OptionsMenu(title: .menu) {
+                    ImportButton()
+                    Divider()
+                    Picker(selection: $deckSortMode) {
+                        Text("Name (Ascending)").tag(Deck.SortMode.nameAscending)
+                        Text("Name (Descending)").tag(Deck.SortMode.nameDescending)
+                        Divider()
+                        Text("Card Count (Ascending)").tag(Deck.SortMode.countAscending)
+                        Text("Card Count (Descending)").tag(Deck.SortMode.countDescending)
+                    } label: {
+                        Label("Sort Decks By", systemImage: "arrow.up.arrow.down")
+                    }
+                    .pickerStyle(.menu)
+                    Divider()
+                    Button(role: .destructive) {
+                        dialogManager.showingDeleteAllDecks = true
+                    } label: {
+                        Label("Delete All Decks…", systemImage: "trash.fill")
+                            .foregroundStyle(.red)
+                    }
+#if !os(macOS)
+                    Divider()
+                    Button("Settings…", systemImage: "gear") {
+                        dialogManager.showingSettings = true
+                    }
+#endif
+                }
+            }
+        }
+
     // MARK: - Data Management
 
     // This method creates a new Deck object and inserts it into the model context.
     private func addDeck() {
         withAnimation {
             // 1. Create a new Deck object with the default name and default number of sides.
-            let newItem = Deck(name: defaultDeckName, newCardsAre2Sided: newDecksDefaultTo2SidedCards)
+            let newDeck = Deck(name: defaultDeckName, newCardsAre2Sided: newDecksDefaultTo2SidedCards)
             // 2. Insert the new deck into the model context.
-            modelContext.insert(newItem)
+            modelContext.insert(newDeck)
             // 3. Select the new deck.
-            selectedDeck = newItem
+            selectedDeck = newDeck
             // 4. If set to show deck settings upon creation, show the new deck's settings.
             if showSettingsWhenCreating >= 1 {
-                dialogManager.deckToShowSettings = newItem
+                dialogManager.deckToShowSettings = newDeck
             }
         }
     }
@@ -342,9 +357,7 @@ struct ContentView: View {
     private func deleteDecks(at offsets: IndexSet) {
         guard let index = offsets.first else { return }
         let deck = sortedDecks[index]
-        withAnimation {
-            dialogManager.showDeleteDeck(deck: deck)
-        }
+        dialogManager.showDeleteDeck(deck: deck)
     }
 
     // This method deletes the given deck.
@@ -355,7 +368,7 @@ struct ContentView: View {
         // 2. Delete all cards from the deck.
         deck.cards?.removeAll()
         // 3. Delete the deck.
-        DispatchQueue.main.async {
+        withAnimation {
             modelContext.delete(deck)
         }
         // 4. Dismiss the delete alert.
@@ -381,6 +394,6 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
-        .modelContainer(for: Card.self, inMemory: true)
+        .modelContainer(for: [Deck.self, Card.self], inMemory: true)
 }
 

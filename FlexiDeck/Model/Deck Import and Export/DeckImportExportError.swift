@@ -15,13 +15,13 @@ enum DeckImportExportError: LocalizedError {
     // MARK: - Error Cases
 
     // Error with wrapping up a deck's data into an exportable file
-    case fileWrapperError
+    case fileWrapperError(String)
 
     // Export error.
-    case exportError(Deck, Error)
+    case exportError(String, Error)
 
     // Export preparation error.
-    case exportPrepError(Deck, Error)
+    case exportPrepError(String, Error)
 
     // Import error (URL, resolved).
     case importErrorURL(URL, Error)
@@ -42,12 +42,12 @@ enum DeckImportExportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .fileWrapperError:
-            return "Deck couldn't be wrapped up into an exportable file."
-        case .exportPrepError(let deck, let error):
-            return "The deck \"\(deck.name!)\" couldn't be prepared for export: \(error.localizedDescription)"
-        case .exportError(let deck, let error):
-            return "The deck \"\(deck.name!)\" couldn't be exported: \(error.localizedDescription)"
+        case .fileWrapperError(let deckName):
+            return "The deck \"\(deckName)\" couldn't be wrapped up into an exportable file."
+        case .exportPrepError(let deckName, let error):
+            return "The deck \"\(deckName)\" couldn't be prepared for export: \(error.localizedDescription)"
+        case .exportError(let deckName, let error):
+            return "The deck \"\(deckName)\" couldn't be exported: \(error.localizedDescription)"
         case .importErrorURL(let fileURL, let error):
             return "The deck at \(fileURL.path) couldn't be imported: \(error.localizedDescription)"
         case .importErrorNoURL(let error):

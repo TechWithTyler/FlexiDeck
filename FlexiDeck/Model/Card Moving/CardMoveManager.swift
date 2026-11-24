@@ -6,6 +6,8 @@
 //  Copyright © 2024-2026 SheftApps. All rights reserved.
 //
 
+// MARK: - Imports
+
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
@@ -14,42 +16,32 @@ class CardMoveManager: ObservableObject {
 
     // MARK: - Properties - Booleans
 
-    // Whether a draggable item (e.g. a card) is being hovered over the deck list.
+    // Whether a draggable item (e.g. a card) is being hovered over a deck.
     @Published var hoveringItemOverDeck: Bool = false
 
-    // Whether an error should be/is being displayed.
+    // Whether an error alert should be/is being displayed.
     @Published var showingErrorAlert: Bool = false
 
+    // MARK: - Properties - Errors
+
+    // The error to show if card moving fails.
     @Published var moveError: CardMoveError? = nil
 
-    // This method encodes a card's ID to JSON data when it's dragged to a new deck.
-    func cardIDAsData(_ id: PersistentIdentifier) -> Data? {
-        // 1. Create a JSON encoder.
-        let encoder = JSONEncoder()
-        // 2. Try to encode the ID.
-        let data = try? encoder.encode(id)
-        // 3. Return the encoded data.
-        return data
-    }
+    // MARK: - Properties - Type Identifiers
 
-    // This method decodes a card's ID from JSON data when it's dropped on a new deck.
-    func cardIDFromData(_ data: Data) -> PersistentIdentifier? {
-        // 1. Create a JSON decoder.
-        let decoder = JSONDecoder()
-        let typeToDecode = PersistentIdentifier.self
-        // 2. Try to decode the ID from the data.
-        let id = try? decoder.decode(typeToDecode, from: data)
-        return id
-    }
+    // The type identifier for text.
+    let textTypeIdentifier = UTType.text.identifier
+
+    // MARK: - Drag and Drop
 
     // This method handles dragging of a card.
     func handleDrag(of card: Card) -> NSItemProvider {
-        // 1. Create an NSItemProvier.
+        // 1. Create an NSItemProvider.
         let provider = NSItemProvider()
-        let cardID = card.id
         // 2. Try to create data from the card's ID. The card ID is used to determine which card is to be moved.
-        provider.registerDataRepresentation(forTypeIdentifier: UTType.text.identifier, visibility: .all) { [self] completion in
-            if let data = cardIDAsData(cardID) {
+        let cardID = card.id
+        provider.registerDataRepresentation(forTypeIdentifier: textTypeIdentifier, visibility: .all) { [self] completion in
+            if let data = encodeCardID(cardID) {
                 completion(data, nil)
             } else {
                 // 3. If there's no data, show an error.
@@ -67,18 +59,29 @@ class CardMoveManager: ObservableObject {
     func handleDrop(with providers: [NSItemProvider], toMoveToDestinationDeck destinationDeck: Deck, findingSourceDeckIn decks: [Deck]) -> Bool {
         // 1. Make sure the first item provider contains text (the JSON data from the card's ID), but not a deck.
         guard let provider = providers.first(where: {
-            let hasCard = $0.hasItemConformingToTypeIdentifier(UTType.text.identifier)
+            let hasCard = $0.hasItemConformingToTypeIdentifier(textTypeIdentifier)
             let hasDeck = $0.hasItemConformingToTypeIdentifier(UTType.flexiDeckDeck.identifier)
             return hasCard && !hasDeck
         }) else { return false }
         // 2. Try to move the card to the destination deck.
-        provider.loadDataRepresentation(forTypeIdentifier: UTType.text.identifier) { [self] data, error in
+        provider.loadDataRepresentation(forTypeIdentifier: textTypeIdentifier) { [self] data, error in
             moveCardWithData(data, toDestinationDeck: destinationDeck, findingSourceDeckIn: decks, error: error)
         }
         // 3. Return whether the drop was successful.
         return !showingErrorAlert
     }
 
+    // MARK: - Move Card - Card Settings
+
+    func moveCard(_ card: Card, fromSourceDeck sourceDeck: Deck?, toDestinationDeck destinationDeck: Deck?) {
+        let index = sourceDeck?.cards?.firstIndex(of: card)
+        sourceDeck?.cards?.remove(at: index!)
+        destinationDeck?.cards?.append(card)
+    }
+
+    // MARK: - Move Card - Drag and Drop
+
+    // This method moves a card with the given Data to destinationDeck or shows an error if a data representation can't be loaded.
     func moveCardWithData(_ data: Data?, toDestinationDeck destinationDeck: Deck, findingSourceDeckIn decks: [Deck], error: Error?) {
         // 1. If an error occurs, show it.
         if let error = error {
@@ -87,29 +90,29 @@ class CardMoveManager: ObservableObject {
                 showingErrorAlert = true
             }
         } else if let data = data {
-            // 2. If there's data, make sure we can get the ID from that data.
-            guard let id = cardIDFromData(data) else {
+            // 2. If there's data, make sure we can get the card's ID from that data.
+            guard let id = decodeCardID(data) else {
                 DispatchQueue.main.async { [self] in
                     moveError = .noData
                     showingErrorAlert = true
                 }
                 return }
             // 3. Make sure we can get the source deck, which contains the card to move. If the source deck can't be found, show an error.
-            guard let sourceDeck = deck(containingCardWithID: id, in: decks) else {
+            guard let sourceDeck = deckContainingCardWithID(id, in: decks) else {
                 DispatchQueue.main.async { [self] in
                     moveError = .sourceDeckNotFound
                     showingErrorAlert = true
                 }
                 return }
-            // 4. Make sure we can get the card to be moved from the source deck. If not, show an error.
+            // 4. If the source and destination decks are the same (i.e. the card was dropped on the deck it's currently in), return.
+            if sourceDeck == destinationDeck { return }
+            // 5. Make sure we can get the card to be moved from the source deck. If not, show an error.
             guard let cardToMove = card(withID: id, in: sourceDeck) else {
                 DispatchQueue.main.async { [self] in
-                    moveError = .cardNotFoundInSourceDeck
+                    moveError = .cardNotFoundInSourceDeck(name: sourceDeck.name!)
                     showingErrorAlert = true
                 }
                 return }
-            // 5. If the card to be moved is already in the deck to move it to, return.
-            if cardToMove.deck == destinationDeck { return }
             DispatchQueue.main.async {
                 // 6. Remove the card from the source deck.
                 if let index = sourceDeck.cards?.firstIndex(of: cardToMove) {
@@ -128,13 +131,15 @@ class CardMoveManager: ObservableObject {
         }
     }
 
+    // MARK: - Deck/Card Retrieval
+
     // This method finds a deck containing a card with the given ID.
-    func deck(containingCardWithID id: PersistentIdentifier, in decks: [Deck]) -> Deck? {
-        return decks.first { deckContainsCard(withID: id, in: $0) }
+    func deckContainingCardWithID(_ id: PersistentIdentifier, in decks: [Deck]) -> Deck? {
+        return decks.first { cardWithID(id, isPresentInDeck: $0) }
     }
 
     // This method returns whether deck contains a card with the given ID.
-    func deckContainsCard(withID id: PersistentIdentifier, in deck: Deck) -> Bool {
+    func cardWithID(_ id: PersistentIdentifier, isPresentInDeck deck: Deck) -> Bool {
         guard let cards = deck.cards else { return false }
         return cards.contains { $0.id == id }
     }
@@ -142,6 +147,28 @@ class CardMoveManager: ObservableObject {
     // This method finds a card with the given ID in deck.
     func card(withID id: PersistentIdentifier, in deck: Deck) -> Card? {
         return deck.cards?.first { $0.id == id }
+    }
+
+    // MARK: - Card ID Encoding/Decoding
+
+    // This method encodes a card's ID to JSON data (PersistentIdentifier > Data) when it's dragged to a new deck.
+    func encodeCardID(_ id: PersistentIdentifier) -> Data? {
+        // 1. Create a JSON encoder.
+        let encoder = JSONEncoder()
+        // 2. Try to encode the ID.
+        let data = try? encoder.encode(id)
+        // 3. Return the encoded data.
+        return data
+    }
+
+    // This method decodes a card's ID from JSON data (Data > PersistentIdentifier) when it's dropped on a new deck.
+    func decodeCardID(_ data: Data) -> PersistentIdentifier? {
+        // 1. Create a JSON decoder.
+        let decoder = JSONDecoder()
+        let typeToDecode = PersistentIdentifier.self
+        // 2. Try to decode the ID from the data.
+        let id = try? decoder.decode(typeToDecode, from: data)
+        return id
     }
 
 }

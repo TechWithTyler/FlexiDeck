@@ -34,7 +34,7 @@ struct CardListView: View {
 
     // All tags across all cards. A tag is any word that begins with a hashtag (#).
     var allTags: [String] {
-        // 1. Try to get all cards in the selected deck.
+        // 1. Make sure we can get all cards in the selected deck.
         guard let cards = deck.cards else {
             fatalError("Couldn't get tags")
         }
@@ -75,12 +75,12 @@ struct CardListView: View {
 
     // All cards, sorted based on the selected sort mode.
     var sortedCards: [Card] {
-        // 1. Try to get all cards in the selected deck.
+        // 1. Make sure we can get all cards in the selected deck.
         guard let cards = deck.cards else {
             fatalError("Couldn't sort cards")
         }
         // 2. Choose how to sort the cards based on the selected card sort mode.
-        return cards.sorted { cardA, cardB in
+        let sortedCards = cards.sorted { cardA, cardB in
             switch cardSortMode {
             case .titleAscending:
                 return cardA.title! < cardB.title!
@@ -100,6 +100,8 @@ struct CardListView: View {
                 return cardA.modifiedDate > cardB.modifiedDate
             }
         }
+        // 3. Return the sorted cards.
+        return sortedCards
     }
 
     // All cards, filtered by number of sides.
@@ -119,7 +121,7 @@ struct CardListView: View {
         switch cardFilterTags {
             // 1. If the tags filter is turned off, return all cards returned by sidesFilteredCards.
         case "off": return sidesFilteredCards
-            // 2. If the tags filter is set to "No Filter", return only cards without tags.
+            // 2. If the tags filter is set to "Without Tags", return only cards without tags.
         case "none": return sidesFilteredCards.filter { $0.tags.isEmpty }
             // 3. If the tags filter is set to a tag, return only cards that contain that tag.
         default: return sidesFilteredCards.filter { $0.tags.contains(cardFilterTags) }
@@ -133,7 +135,7 @@ struct CardListView: View {
         case 1: return tagsFilteredCards.filter { !$0.isCompleted }
             // 2. If cardFilterComplete is 2, return only completed cards.
         case 2: return tagsFilteredCards.filter { $0.isCompleted }
-            // 3. IF cardFilterComplete isn't 1 or 2, return all cards returned by tagsFilteredCards.
+            // 3. If cardFilterComplete isn't 1 or 2, return all cards returned by tagsFilteredCards.
         default: return tagsFilteredCards
         }
     }
@@ -180,6 +182,8 @@ struct CardListView: View {
 
     // MARK: - Properties - Booleans
 
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+
     // Whether to show settings when creating decks or cards.
     @AppStorage(UserDefaults.KeyNames.showSettingsWhenCreating) var showSettingsWhenCreating: Int = 1
 
@@ -188,7 +192,7 @@ struct CardListView: View {
         return cardFilterTags != "off" || cardFilterSides != 0 || cardFilterRating != 0 || cardFilterComplete != 0
     }
 
-    // Whether new cards should have 2 sides.
+    // Whether new cards should be 2-sided.
     var shouldCreate2SidedCards: Bool {
         // 1. If the sides filter is enabled, decide based on it.
         switch cardFilterSides {
@@ -231,7 +235,7 @@ struct CardListView: View {
                 selectedCard = nil
             }
         }
-        .animation(.default, value: searchResults)
+        .animation(reduceMotion ? nil : .default, value: searchResults)
         .searchable(text: $searchText, placement: .automatic, prompt: Text("Search \((deck.name)!)"))
         .navigationTitle(deck.name ?? nameUnavailableString)
         .sheet(item: $dialogManager.cardToShowSettings) { card in
@@ -247,13 +251,15 @@ struct CardListView: View {
                 dialogManager.dismissDeleteCard()
             }
         }
-        .alert("Delete all cards in deck \"\(deck.name!)\"", isPresented: $dialogManager.showingDeleteAllCards) {
+        .alert("Delete all cards in deck \"\(deck.name!)\"?", isPresented: $dialogManager.showingDeleteAllCards) {
             Button("Delete", role: .destructive) {
                 deleteAllCards()
             }
             Button("Cancel", role: .cancel) {
                 dialogManager.showingDeleteAllCards = false
             }
+        } message: {
+            Text(moveCardsFirstMessageString)
         }
         .toolbar {
             toolbarContent
@@ -369,7 +375,6 @@ struct CardListView: View {
                     CardListDetailOptions()
                 }
                 .pickerStyle(.menu)
-                .toggleStyle(.automatic)
                 Divider()
                 Picker(selection: $cardSortMode) {
                     Text("Title (Ascending)").tag(Card.SortMode.titleAscending)
@@ -487,6 +492,7 @@ struct CardListView: View {
 
     // MARK: - Show Random Card
 
+    // This method selects a random card from searchResults.
     func showRandomCard() {
         // 1. Get a random card.
         let randomCard = searchResults.randomElement()!
@@ -501,6 +507,7 @@ struct CardListView: View {
 
     // MARK: - Mark All Cards As Completed/Not Completed
 
+    // This method marks all cards in searchResults as completed or not completed based on completed.
     func markAllCardsAs(completed: Bool) {
         for card in searchResults {
             card.isCompleted = completed
@@ -509,10 +516,13 @@ struct CardListView: View {
 
     // MARK: - Reset Card Filter
 
+    // This method resets the card filter.
     func resetCardFilter(shouldResetSidesFilter: Bool = true) {
+        // 1. Reset the sides filter except when creating a new card with that number of sides.
         if shouldResetSidesFilter {
             cardFilterSides = 0
         }
+        // 2. Reset all other card filters.
         cardFilterTags = "off"
         cardFilterComplete = 0
         cardFilterRating = 0
@@ -523,17 +533,17 @@ struct CardListView: View {
     // This method creates a new Card object and adds it to the deck's cards array.
     private func newCard(is2Sided: Bool) {
         withAnimation {
-            // 1. Create a new Card object with the default title and the deck's "number of sides" setting.
-            let newItem = Card(title: defaultCardName, is2Sided: is2Sided)
-            // 2. Append the new card to the deck's list of cards.
-            deck.cards?.append(newItem)
+            // 1. Create a new Card object with the default title and specified number of sides.
+            let newDeck = Card(title: defaultCardName, is2Sided: is2Sided)
+            // 2. Append the new card to the deck's cards array.
+            deck.cards?.append(newDeck)
             // 3. Select the new card.
-            selectedCard = newItem
+            selectedCard = newDeck
             // 4. If set to show settings when creating new decks and cards, show the new card's settings.
             if showSettingsWhenCreating == 2 {
-                dialogManager.cardToShowSettings = newItem
+                dialogManager.cardToShowSettings = newDeck
             }
-            // 5. Disable all filters except the sides filter.
+            // 5. Disable all filters except the sides filter (the sides filter is used to determine the number of sides for the card).
             resetCardFilter(shouldResetSidesFilter: false)
         }
     }
@@ -564,7 +574,25 @@ struct CardListView: View {
 
 // MARK: - Preview
 
-#Preview {
-    CardListView(deck: Deck(name: "Preview", newCardsAre2Sided: true), selectedCard: .constant(nil))
+#Preview("Empty Deck") {
+    let deck = Deck(name: "Preview", newCardsAre2Sided: true)
+    CardListView(deck: deck, selectedCard: .constant(nil))
         .environmentObject(DialogManager())
+        .environmentObject(DeckImportExportManager())
+        .environmentObject(CardMoveManager())
+}
+
+#Preview("Deck of Cards") {
+    let deck = Deck(name: "Preview", newCardsAre2Sided: true)
+    let completedCard = Card(title: "Card 1", is2Sided: false)
+    let notCompletedCard = Card(title: "Card 2", is2Sided: false)
+    CardListView(deck: deck, selectedCard: .constant(nil))
+        .environmentObject(DialogManager())
+        .environmentObject(DeckImportExportManager())
+        .environmentObject(CardMoveManager())
+        .onAppear {
+            completedCard.isCompleted = true
+            deck.cards?.append(notCompletedCard)
+            deck.cards?.append(completedCard)
+        }
 }
